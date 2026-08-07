@@ -16,29 +16,32 @@ Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) cont
 - Borrados los 2 tokens de autenticación (`authtoken_token`) que habían quedado expuestos en el historial de `db.sqlite3`.
 - Limpiadas las 3 IPs hardcodeadas (README, `.env`, `docker-compose.yml`) que pertenecían al servidor de Athina, ya no vigente. `ALLOWED_HOSTS` ahora usa `localhost,127.0.0.1` por defecto, parametrizable vía `${ALLOWED_HOSTS}`.
 
+- Desplegado en una instancia propia de Tomas en AWS Academy, IP elástica fija **`100.50.163.254`**, con **HTTPS real** (Let's Encrypt vía `sslip.io`: `https://100-50-163-254.sslip.io`) — necesario porque la API de Geolocalización del navegador solo funciona en origenes seguros. `SECURE_PROXY_SSL_HEADER` y `CSRF_TRUSTED_ORIGINS` configurados en Django para funcionar correctamente detrás del proxy TLS de Nginx.
+
 **Pendiente:**
-- El proyecto se va a desplegar en una instancia propia de Tomas en AWS Academy. Ya se le asignó una IP elástica fija: **`100.50.163.254`** (no rota entre sesiones de lab). Cuando la instancia esté arriba y asociada a esa IP:
-  - En el `.env` del servidor: `ALLOWED_HOSTS=localhost,127.0.0.1,100.50.163.254` (no hardcodear en el repo).
-  - Rotar `SECRET_KEY`/`AUTH_JWT_SECRET`/credenciales de RabbitMQ ahí antes de exponerla públicamente (no reusar los valores de `.env.example` ni los del entorno local).
 - Regenerar `GOOGLE_MAPS_API_KEY` real en Google Cloud Console antes de usar el feature de mapas en producción.
 - Auditar `DEFAULT_PERMISSION_CLASSES = AllowAny` (global en `settings.py`) vista por vista.
 
-## Fase 1 — Higiene de repositorio
+## Fase 1 — Higiene de repositorio ✅
 
-- Dejar de versionar `staticfiles/` (artefacto de `collectstatic`, 175 archivos) y `media/` (contenido subido por usuarios).
-- Borrar las carpetas muertas `market/infra/`, `payments/infra/`, `transactions/infra/` (resto de un rename a `infrastructure/`).
+- `staticfiles/` y `media/` dejaron de versionarse.
+- Borradas las carpetas muertas `market/infra/`, `payments/infra/`, `transactions/infra/`.
+- Borrado `market/api/api_views.py` (código huérfano, no enrutado).
+- Quitados los includes duplicados en `config/urls.py`.
 
 ## Fase 2 — Arquitectura limpia
 
-- Sacar el ORM de Django de `domain/` en `market`, `payments` y `notifications` (hoy importan modelos/ORM directamente, invirtiendo la regla de dependencia). `accounts` ya lo hace bien con `Protocol` — usarla como referencia.
-- Completar `ratings` y `trust` (hoy son cascarones sin `domain/`/`application/`/`interfaces/`, ni enrutados) o retirarlas del proyecto.
-- **Corrección sobre un hallazgo anterior:** se dijo que `geo_microservice`/`notifications_microservice` eran código muerto porque el monolito no los invoca. Es cierto que Django no los llama, pero **sí reciben tráfico real** — Nginx enruta `/api/v2/geocode`, `/api/v2/route` y `/api/v3/notifications` directamente hacia ellos (ver [Arquitectura](Arquitectura) y [Migración a Microservicios](Migracion-a-Microservicios-(Strangler-Pattern))). El problema real es que la implementación vieja sigue viva dentro del monolito sirviendo `/api/v1/*` casi duplicada. Pendiente: confirmar consumidores de v1, migrarlos a v2/v3, y recién ahí retirar el código de `geo/domain/` y `notifications/domain/`.
-- Borrar `market/api/api_views.py` (181 líneas): es una versión anterior de las vistas de `market`, reemplazada por `market/interfaces/api/views.py` pero nunca eliminada. No está enrutada en `config/urls.py` — confirmar que nada la importa y borrarla.
-- Quitar los includes duplicados en `config/urls.py` (`accounts`, `market` y `payments` están incluidos dos veces: con y sin prefijo `/api/`).
+**Hecho:**
+- Sacado el ORM de Django de `domain/` en `market`, `payments` y `notifications`: cada una tiene ahora su `domain/repositories.py` (contratos `Protocol`) + `infrastructure/repositories_impl.py` (implementación), siguiendo el mismo patrón que `accounts`. En `market`, la creación de pedidos (validación de stock/estado/máximo por venta dentro de una transacción atómica con locking) se separó en `domain/order_rules.py` (regla pura, sin ORM) + `DjangoPedidoRepository.create_order` (mecánica de persistencia). Suite completa verificada en 23/23 antes y después.
+- `ratings` y `trust` eliminadas del monolito (cascarones sin uso real, esa funcionalidad ya vive en `support_microservice`).
+
+**Pendiente:**
+- **Migración Strangler de geo/notifications sin terminar:** el monolito Django todavía sirve `/api/v1/*` con lógica casi duplicada a la de `geo_microservice`/`notifications_microservice` (que sí reciben tráfico real vía `/api/v2/*` y `/api/v3/*`, ver [Arquitectura](Arquitectura)). Falta confirmar qué consumidores quedan en v1, migrarlos, y recién ahí retirar `geo/domain/` y `notifications/domain/`.
+- `application/` en market/payments/notifications sigue siendo un passthrough delgado hacia domain — no es incorrecto, pero podría enriquecerse si empiezan a aparecer casos de uso que orquesten más de un servicio.
 
 ## Fase 3 — Tests y calidad
 
-- Tests unitarios reales para las apps sin cobertura (`geo`, `notifications`, `ratings`, `transactions`, `trust`), empezando por `domain/`/`application/` que no requieren base de datos.
+- Tests unitarios reales para las apps sin cobertura (`geo`, `notifications`), empezando por `domain/`/`application/` que no requieren base de datos.
 - Tests para los 6 microservicios (hoy ninguno tiene).
 - Linter/formatter (flake8, black o ruff) + pre-commit.
 - CI en GitHub Actions que corra lint y tests en cada PR.

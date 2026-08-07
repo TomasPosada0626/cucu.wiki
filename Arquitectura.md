@@ -52,31 +52,31 @@ Nginx es el único punto de entrada (puerto 80). El prefijo de la ruta decide si
 
 `config/` contiene la configuración global (`settings.py`, `urls.py`, `asgi.py`, `wsgi.py`, `celery.py`). Cada dominio de negocio es una app de Django independiente:
 
-`accounts`, `common`, `geo`, `market`, `notifications`, `payments`, `ratings`, `transactions`, `trust`.
+`accounts`, `common`, `geo`, `market`, `notifications`, `payments`, `transactions`.
+
+(`ratings` y `trust` existieron como cascarones vacíos y se eliminaron del monolito — esa funcionalidad ya vive en `support_microservice`. Ver [Mejoras y Roadmap](Mejoras-y-Roadmap).)
 
 El patrón buscado en cada app (arquitectura hexagonal / clean architecture) es:
 
 ```
 app/
-├── domain/          # entidades y reglas de negocio, no debería depender de Django
+├── domain/          # entidades y reglas de negocio, no depende de Django
+│   └── repositories.py   # contratos (Protocol) que infrastructure/ implementa
 ├── application/      # casos de uso, orquesta domain + infrastructure
-├── infrastructure/    # modelos de Django (ORM), repositorios concretos
+├── infrastructure/    # modelos de Django (ORM) y repositorios concretos
 └── interfaces/        # views/serializers DRF, entrada HTTP
 ```
 
-`accounts` es la referencia más fiel a este patrón: `accounts/domain/repositories.py` define contratos con `Protocol`, e `infrastructure/repositories_impl.py` los implementa. En `market`, `payments` y `notifications` el `domain/` todavía importa el ORM directamente — es deuda técnica documentada en el roadmap.
-
-`ratings` y `trust` no siguen el patrón (no tienen `domain/`/`application/`/`interfaces/`) y no están enrutadas en `config/urls.py`.
+`accounts` fue la referencia original (`accounts/domain/repositories.py` define contratos con `Protocol`, e `infrastructure/repositories_impl.py` los implementa), y ese mismo patrón ya se replicó en `market`, `payments` y `notifications`: cada una tiene su propio `domain/repositories.py` + `infrastructure/repositories_impl.py`, y `domain/` quedó libre de imports de Django/ORM. En `market` la pieza más delicada — crear un pedido validando stock/estado/máximo por venta dentro de una transacción atómica con locking — se resolvió separando la **regla** (`market/domain/order_rules.py`, función pura sin ORM) de la **mecánica de persistencia** (`DjangoPedidoRepository.create_order`, que abre la transacción, bloquea las filas y llama a la regla de dominio en medio).
 
 | App | domain/ libre de ORM | application/ real (no passthrough) | interfaces/ enrutada |
 |---|---|---|---|
 | `accounts` | ✅ | ✅ | ✅ |
-| `market` | ❌ | ⚠️ passthrough | ✅ |
-| `payments` | ❌ | ⚠️ passthrough | ✅ |
-| `notifications` | ❌ | ⚠️ passthrough | ✅ |
+| `market` | ✅ | ⚠️ passthrough | ✅ |
+| `payments` | ✅ | ⚠️ passthrough | ✅ |
+| `notifications` | ✅ | ⚠️ passthrough | ✅ |
 | `geo` | ⚠️ | ✅ | ✅ |
-| `transactions` | — | — | ❌ |
-| `ratings`, `trust` | — | — | ❌ |
+| `transactions` | — | — | ❌ (usada internamente por `payments`, sin API propia en Django) |
 
 ## Patrones de diseño
 
@@ -105,10 +105,7 @@ Todos son Flask + Gunicorn, imagen `python:3.12-slim`, corren con usuario no-roo
 
 Ver [Mejoras y Roadmap](Mejoras-y-Roadmap) para el detalle completo y su seguimiento en Issues. Resumen:
 
-- `domain/` acoplado al ORM en `market`, `payments`, `notifications`.
-- `ratings` y `trust` sin completar.
 - Lógica duplicada entre las apps Django `geo`/`notifications` y sus microservicios equivalentes, pendiente de retirar una vez se complete la migración de `/api/v1/*`.
-- `market/api/api_views.py` (181 líneas) es código huérfano: una versión anterior de las vistas de `market`, reemplazada por `market/interfaces/api/views.py` pero nunca eliminada; no está enrutada en `config/urls.py`.
-- `config/urls.py` incluye `accounts`, `market` y `payments` dos veces (con y sin prefijo `/api/`), generando rutas duplicadas.
-- Sin tests reales en 5 apps del monolito ni en ningún microservicio.
+- Sin tests reales en `geo`, `notifications` ni en ningún microservicio.
 - Sin CI configurado.
+- Reorganización opcional de carpetas (`backend/`, `services/`, `infra/`) — ver roadmap.
