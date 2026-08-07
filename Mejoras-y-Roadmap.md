@@ -17,10 +17,25 @@ Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) cont
 - Limpiadas las 3 IPs hardcodeadas (README, `.env`, `docker-compose.yml`) que pertenecían al servidor de Athina, ya no vigente. `ALLOWED_HOSTS` ahora usa `localhost,127.0.0.1` por defecto, parametrizable vía `${ALLOWED_HOSTS}`.
 
 - Desplegado en una instancia propia de Tomas en AWS Academy, IP elástica fija **`100.50.163.254`**, con **HTTPS real** (Let's Encrypt vía `sslip.io`: `https://100-50-163-254.sslip.io`) — necesario porque la API de Geolocalización del navegador solo funciona en origenes seguros. `SECURE_PROXY_SSL_HEADER` y `CSRF_TRUSTED_ORIGINS` configurados en Django para funcionar correctamente detrás del proxy TLS de Nginx.
+- `GOOGLE_MAPS_API_KEY` real creada y en uso (ver siguiente sección).
 
 **Pendiente:**
-- Regenerar `GOOGLE_MAPS_API_KEY` real en Google Cloud Console antes de usar el feature de mapas en producción.
 - Auditar `DEFAULT_PERMISSION_CLASSES = AllowAny` (global en `settings.py`) vista por vista.
+
+## Migración de mapas: Nominatim/Leaflet → Google Maps Platform ✅
+
+Nominatim ubicaba mal direcciones colombianas exactas ("Carrera X #Y-Z"), al punto que `geo/domain/services.py` había acumulado ~800 líneas de workarounds (filtros de viewbox, variantes de numeración, fallback de POIs, backoff de rate-limit) solo para compensarlo.
+
+- **Geocodificación** (`geo/domain/services.py`): ahora usa Geocoding API de Google. Todo el código compensatorio de Nominatim se eliminó.
+- **Autocompletar direcciones**: ahora usa Places API (Text Search).
+- **Cálculo de rutas** (`geo/infrastructure/routing.py`): ahora intenta Directions API de Google primero, con OSRM/Valhalla como fallback.
+- **Mapa visual** (`publicar.html`, `seguimiento.html`): Leaflet + tiles de CartoDB reemplazados por Google Maps JavaScript API.
+- **Colores de los marcadores en seguimiento** (estilo Rappi): tu ubicación de entrega en naranja (marca), el vendedor/punto de recogida en azul con la "C" del logo, el repartidor en marcador oscuro — los 3 se distinguen entre sí en pantalla al mismo tiempo.
+- La key vive en `GOOGLE_MAPS_API_KEY` (`.env`), inyectada a los templates vía un context processor (`config/context_processors.py`) — no es secreta en el sentido estricto, es la key pública que carga el mapa en el navegador, pero sí debe restringirse por dominio/HTTP referrer en Google Cloud Console.
+
+**Pendiente:**
+- Restringir la key en Google Cloud Console al dominio real (`https://100-50-163-254.sslip.io/*`) una vez confirmado que todo funciona en producción.
+- `geo_microservice` tiene su propia copia separada del geocodificador viejo basado en Nominatim (no la usa el frontend hoy, ver la migración Strangler pendiente) — no se tocó en este cambio.
 
 ## Fase 1 — Higiene de repositorio ✅
 
