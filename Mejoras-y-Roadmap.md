@@ -11,17 +11,21 @@ Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) cont
 - Los 7 contenedores (monolito + 6 microservicios) corren con usuario no-root.
 - El proxy `ConsumeExternalJsonAPIView` ahora bloquea rangos de IP privados/loopback/link-local (incluida la IP de metadata de nube), no solo un listado de strings.
 
+- `set_admin_pass.py` y `check_admin.py` eliminados (el primero hardcodeaba la contraseña del admin en texto plano).
+- Rotada la contraseña del usuario `admin`; `admin` y `laura` ya no son superusuarios (era la cuenta de Athina); `tomas` es ahora el único superusuario. Esto aplica a la base local — falta replicarlo si llega a existir una base de producción con esos mismos datos.
+- Borrados los 2 tokens de autenticación (`authtoken_token`) que habían quedado expuestos en el historial de `db.sqlite3`.
+- Limpiadas las 3 IPs hardcodeadas (README, `.env`, `docker-compose.yml`) que pertenecían al servidor de Athina, ya no vigente. `ALLOWED_HOSTS` ahora usa `localhost,127.0.0.1` por defecto, parametrizable vía `${ALLOWED_HOSTS}`.
+
 **Pendiente:**
-- Cambiar la contraseña real del usuario `admin` — hoy `admin123` está hardcodeada en `set_admin_pass.py` y comiteada en el repo.
-- Invalidar los 2 tokens de autenticación (`authtoken_token`) que quedaron expuestos en el historial de `db.sqlite3`.
+- El proyecto se va a desplegar en una instancia propia de Tomas en AWS Academy. Ya se le asignó una IP elástica fija: **`100.50.163.254`** (no rota entre sesiones de lab). Cuando la instancia esté arriba y asociada a esa IP:
+  - En el `.env` del servidor: `ALLOWED_HOSTS=localhost,127.0.0.1,100.50.163.254` (no hardcodear en el repo).
+  - Rotar `SECRET_KEY`/`AUTH_JWT_SECRET`/credenciales de RabbitMQ ahí antes de exponerla públicamente (no reusar los valores de `.env.example` ni los del entorno local).
 - Regenerar `GOOGLE_MAPS_API_KEY` real en Google Cloud Console antes de usar el feature de mapas en producción.
-- Unificar la IP/dominio real de producción: hoy hay tres valores distintos en el repo (`98.90.207.183` en el README, `54.242.226.154` en `.env`, `54.173.64.109` en `docker-compose.yml`) y rotar credenciales en el servidor que esté realmente activo.
 - Auditar `DEFAULT_PERMISSION_CLASSES = AllowAny` (global en `settings.py`) vista por vista.
 
 ## Fase 1 — Higiene de repositorio
 
 - Dejar de versionar `staticfiles/` (artefacto de `collectstatic`, 175 archivos) y `media/` (contenido subido por usuarios).
-- Sacar `check_admin.py` / `set_admin_pass.py` de la raíz del repo — convertirlos en management commands o eliminarlos.
 - Borrar las carpetas muertas `market/infra/`, `payments/infra/`, `transactions/infra/` (resto de un rename a `infrastructure/`).
 
 ## Fase 2 — Arquitectura limpia
