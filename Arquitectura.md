@@ -68,6 +68,20 @@ app/
 
 `ratings` y `trust` no siguen el patrón (no tienen `domain/`/`application/`/`interfaces/`) y no están enrutadas en `config/urls.py`.
 
+| App | domain/ libre de ORM | application/ real (no passthrough) | interfaces/ enrutada |
+|---|---|---|---|
+| `accounts` | ✅ | ✅ | ✅ |
+| `market` | ❌ | ⚠️ passthrough | ✅ |
+| `payments` | ❌ | ⚠️ passthrough | ✅ |
+| `notifications` | ❌ | ⚠️ passthrough | ✅ |
+| `geo` | ⚠️ | ✅ | ✅ |
+| `transactions` | — | — | ❌ |
+| `ratings`, `trust` | — | — | ❌ |
+
+## Patrones de diseño
+
+CUCU usa varios patrones clásicos con implementaciones reales verificadas en el código (no solo documentadas): **Builder** (`PedidoBuilder`, `TransaccionBuilder`), **Factory** (`PaymentGatewayFactory`, `NotificacionFactory`), **Adapter** sobre puertos (`ThirdPartyExchangeRateAdapter`, `HttpAllyServiceAdapter`) y **Repository vía Protocol** (`UserRepository` en `accounts`). Detalle completo, con archivo y clase exacta, en [Patrones de diseño en CUCU](Implementación-del-patron-creacional).
+
 ## Microservicios (Flask)
 
 | Servicio | Puerto | Responsabilidad | Base de datos |
@@ -94,5 +108,7 @@ Ver [Mejoras y Roadmap](Mejoras-y-Roadmap) para el detalle completo y su seguimi
 - `domain/` acoplado al ORM en `market`, `payments`, `notifications`.
 - `ratings` y `trust` sin completar.
 - Lógica duplicada entre las apps Django `geo`/`notifications` y sus microservicios equivalentes, pendiente de retirar una vez se complete la migración de `/api/v1/*`.
+- `market/api/api_views.py` (181 líneas) es código huérfano: una versión anterior de las vistas de `market`, reemplazada por `market/interfaces/api/views.py` pero nunca eliminada; no está enrutada en `config/urls.py`.
+- `config/urls.py` incluye `accounts`, `market` y `payments` dos veces (con y sin prefijo `/api/`), generando rutas duplicadas.
 - Sin tests reales en 5 apps del monolito ni en ningún microservicio.
 - Sin CI configurado.

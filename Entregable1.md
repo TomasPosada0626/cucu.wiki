@@ -1,145 +1,131 @@
 ## 1) Justificación de la estructura de carpetas
 
-El proyecto está organizado como un **monolito modular** en Django, separando el dominio por **bounded contexts** (apps). Cada app representa un subdominio del sistema y mantiene una estructura consistente por capas, lo que reduce acoplamiento y facilita la evolución del proyecto.
+El proyecto está organizado como un **monolito modular** en Django, separando el dominio por **bounded contexts** (apps). Cada app representa un subdominio del sistema y mantiene, en la medida de lo posible, una estructura consistente por capas para reducir acoplamiento y facilitar la evolución hacia microservicios (ver [Migración a Microservicios](Migracion-a-Microservicios-(Strangler-Pattern))).
 
 ### 1.1 Raíz del proyecto
 
 - [manage.py](manage.py): punto de entrada para comandos de Django.
-- `db.sqlite3`: base de datos local de desarrollo.
-- [config/](config/): configuración del proyecto (settings, urls, ASGI/WSGI) y vistas web.
-- [common/](common/): utilidades compartidas (por ejemplo, excepciones de dominio) para evitar duplicación entre apps.
-- [templates/](templates/): HTML para UI mínima de soporte/pruebas.
+- [config/](config/): configuración del proyecto (`settings.py`, `urls.py`, `asgi.py`, `wsgi.py`, `celery.py`) y las vistas web que sirven el HTML (`web_views.py`).
+- [common/](common/): utilidades y contratos compartidos entre apps — excepciones de dominio (`exceptions.py`), puertos (`domain/ports.py`) y adaptadores a servicios externos (`infrastructure/adapters.py`).
+- [templates/](templates/): HTML de la UI (Django templates + JS vanilla).
 
 ### 1.2 Apps (módulos de negocio)
 
-Las apps principales del dominio son:
+- `accounts/`: usuarios, registro, login, recuperación de contraseña, JWT.
+- `market/`: publicaciones y pedidos (catálogo, creación, aceptación, entrega).
+- `payments/`: registro de pagos y selección de pasarela.
+- `transactions/`: cierre transaccional derivado de un pedido (relación 1:1).
+- `notifications/`: notificaciones a usuarios.
+- `geo/`: geocodificación de direcciones y cálculo de rutas.
+- `ratings/`, `trust/`: calificaciones y certificados de confianza — **incompletas**, ver más abajo.
 
-- `accounts/`: usuarios y autenticación (registro/login).
-- `market/`: publicaciones y pedidos (creación, detalle y aceptación por vendedor).
-- `payments/`: pagos y autorización (incluye selección de gateway por Factory).
-- `transactions/`: transacciones derivadas de pagos (garantiza consistencia 1:1 con pedido).
-- `notifications/`: notificaciones (consulta del usuario y marcado como leída).
+### 1.3 Capas dentro de las apps
 
-Apps auxiliares (Próximos avances):
+El patrón buscado en cada app es:
 
-- `geo/`, `trust/`, `ratings/`: módulos con modelos/admin/tests y vistas mínimas.
+```
+app/
+├── domain/           # entidades y reglas de negocio (services.py, builders.py)
+├── application/       # casos de uso: orquestan domain, son el punto de entrada desde interfaces/
+│   └── use_cases/
+├── infrastructure/     # modelos de Django (ORM), repositorios, factories, gateways concretos
+└── interfaces/         # entrada HTTP: DRF views + serializers + urls.py
+    ├── api/
+    └── serializers/
+```
 
-### 1.3 Capas dentro de las apps: `api/`, `domain/`, `infra/`
+Esta separación busca:
 
-A partir del requerimiento de arquitectura por capas, cada app mantiene (cuando aplica) esta estructura:
+- **SRP**: la lógica HTTP se limita a `interfaces/`; el dominio vive en `domain/`; el acceso a datos y a servicios externos se aísla en `infrastructure/`.
+- **Testabilidad**: los casos de uso y servicios de dominio deberían poder probarse sin HTTP ni base de datos.
+- **Evolución a microservicios**: cada app ya encapsula su dominio + entrada + infraestructura, lo que facilita extraerla (como ya se hizo con `payments`, `geo`, `notifications`, `auth`, `market` y `support`, ver la página de migración).
 
-- `api/` (Presentación)
-  - `api_views.py`: controladores HTTP con DRF (APIView) y traducción de errores a HTTP.
-  - `serializers.py`: DTOs de entrada/salida para la API (validación de forma/estructura).
+**Estado real de cumplimiento (verificado leyendo el código, no aspiracional):**
 
-- `domain/` (Negocio)
-  - `services.py`: casos de uso (orquestación y reglas de negocio).
-  - `builders.py`: patrones creacionales para construir agregados complejos.
+| App | domain/ libre de ORM | application/ real | interfaces/ | Nota |
+|---|---|---|---|---|
+| `accounts` | ✅ (usa `Protocol` en `domain/repositories.py`) | ✅ | ✅ | Referencia del patrón |
+| `market` | ❌ (`domain/services.py` importa el ORM directo) | ⚠️ (los use cases son un passthrough 1:1 a domain) | ✅ | |
+| `payments` | ❌ | ⚠️ | ✅ | |
+| `notifications` | ❌ | ⚠️ | ✅ | |
+| `geo` | ⚠️ (domain sin carpeta propia, un solo `services.py`) | ✅ | ✅ | |
+| `transactions` | — | — | ❌ (sin `interfaces/`, no enrutada) | |
+| `ratings`, `trust` | — | — | ❌ | Solo modelos + admin, no implementadas |
 
-- `infra/` (Infraestructura)
-  - `gateways.py`, `factories.py` u otros adaptadores para integrar variantes o dependencias externas.
+### 1.4 Mapeo actual (rutas reales, verificadas)
 
-Esta separación permite:
+- `accounts/`: [interfaces/api/views.py](accounts/interfaces/api/views.py), [interfaces/api/urls.py](accounts/interfaces/api/urls.py), [domain/repositories.py](accounts/domain/repositories.py), [domain/services/auth_service.py](accounts/domain/services/auth_service.py), [application/use_cases/](accounts/application/use_cases/) (`register_user.py`, `login_user.py`, `refresh_access_token.py`, `request_password_reset.py`, `reset_password.py`, `get_user_profile.py`), [infrastructure/repositories_impl.py](accounts/infrastructure/repositories_impl.py), [infrastructure/auth/jwt_service.py](accounts/infrastructure/auth/jwt_service.py).
+- `market/`: [interfaces/api/views.py](market/interfaces/api/views.py), [domain/services.py](market/domain/services.py) (`CatalogService`, `OrderService`, `AcceptOrderService`), [domain/builders.py](market/domain/builders.py) (`PedidoBuilder`), [application/use_cases/orders.py](market/application/use_cases/orders.py), [application/use_cases/catalog.py](market/application/use_cases/catalog.py).
+- `payments/`: [interfaces/api/views.py](payments/interfaces/api/views.py), [domain/services.py](payments/domain/services.py), [infrastructure/gateways.py](payments/infrastructure/gateways.py) (`PaymentGatewayFactory`), [application/use_cases/register_payment.py](payments/application/use_cases/register_payment.py).
+- `notifications/`: [interfaces/api/views.py](notifications/interfaces/api/views.py), [domain/services.py](notifications/domain/services.py), [infrastructure/factories.py](notifications/infrastructure/factories.py) (`NotificacionFactory`), [application/use_cases/](notifications/application/use_cases/).
+- `geo/`: [interfaces/api/views.py](geo/interfaces/api/views.py), [domain/services.py](geo/domain/services.py) (`GeocodingService`), [application/use_cases/](geo/application/use_cases/) (`geocode_address.py`, `get_route.py`, `suggest_addresses.py`), [infrastructure/routing.py](geo/infrastructure/routing.py).
 
-- **SRP**: la lógica HTTP se limita a `api/`; el dominio vive en `domain/`; integraciones se aíslan en `infra/`.
-- **Testabilidad**: los casos de uso (servicios/builders) se prueban sin necesidad de HTTP.
-- **Escalabilidad organizacional**: equipos pueden trabajar por app con menos conflicto.
-- **Evolución a microservicios**: cada app ya encapsula su dominio + capa de entrada + infraestructura.
-
-### 1.4 Mapeo actual
-
-- `accounts/`
-  - [accounts/api/api_views.py](accounts/api/api_views.py), [accounts/api/serializers.py](accounts/api/serializers.py)
-  - [accounts/domain/services.py](accounts/domain/services.py)
-
-- `market/`
-  - [market/api/api_views.py](market/api/api_views.py), [market/api/serializers.py](market/api/serializers.py)
-  - [market/domain/services.py](market/domain/services.py), [market/domain/builders.py](market/domain/builders.py)
-  - [market/infra/](market/infra/) (presente; actualmente sin adaptadores)
-
-- `payments/`
-  - [payments/api/api_views.py](payments/api/api_views.py), [payments/api/serializers.py](payments/api/serializers.py)
-  - [payments/domain/services.py](payments/domain/services.py)
-  - [payments/infra/gateways.py](payments/infra/gateways.py) (Factory + Gateways)
-
-- `notifications/`
-  - [notifications/api/api_views.py](notifications/api/api_views.py), [notifications/api/serializers.py](notifications/api/serializers.py)
-  - [notifications/domain/services.py](notifications/domain/services.py)
-  - [notifications/infra/factories.py](notifications/infra/factories.py)
-
-- `transactions/`
-  - [transactions/domain/builders.py](transactions/domain/builders.py)
-  - [transactions/api/](transactions/api/) y [transactions/infra/](transactions/infra/) existen para mantener consistencia de estructura (actualmente sin implementación en esas capas).
+**Deuda encontrada al escribir esta página:** `market/api/api_views.py` es una versión anterior de las vistas de `market` que ya no está enrutada en `config/urls.py` (quedó reemplazada por `market/interfaces/api/views.py` sin eliminarse). `market/infra/`, `payments/infra/` y `transactions/infra/` son carpetas vacías, resto de un rename de `infra/` a `infrastructure/`. Ambos puntos están en [Mejoras y Roadmap](Mejoras-y-Roadmap).
 
 ---
 
 ## 2) Diagrama de secuencia (funcionalidad más compleja)
 
-Funcionalidad seleccionada: **Creación de Pedido** (agregado `Pedido` + `PedidoItem`) con cálculo del total en backend y envío de notificación al vendedor.
+Funcionalidad seleccionada: **Creación de Pedido** (agregado `Pedido` + `PedidoItem`), con validación de stock/estado/límite de compra, cálculo del total en backend (nunca se confía en el total enviado por el cliente) y notificación al vendedor.
 
-- Presentación (DRF): [market/api/api_views.py](market/api/api_views.py) → `PedidoCreateAPIView`
-- DTO de entrada: [market/api/serializers.py](market/api/serializers.py) → `PedidoCreateInputSerializer`
-- Caso de uso: [market/domain/services.py](market/domain/services.py) → `OrderService.create_order`
-- Builder: [market/domain/builders.py](market/domain/builders.py) → `PedidoBuilder.build`
-- Notificación: [notifications/domain/services.py](notifications/domain/services.py) → `NotificacionService.enviar` → [notifications/infra/factories.py](notifications/infra/factories.py)
+- Presentación (DRF): [market/interfaces/api/views.py](market/interfaces/api/views.py)
+- Caso de uso: [market/application/use_cases/orders.py](market/application/use_cases/orders.py) → `CreateOrderUseCase`
+- Servicio de dominio: [market/domain/services.py](market/domain/services.py) → `OrderService.create_order`
+- Builder: [market/domain/builders.py](market/domain/builders.py) → `PedidoBuilder`
+- Notificación: [notifications/domain/services.py](notifications/domain/services.py) → `NotificacionService.enviar` → `NotificacionFactory.crear`
 
 ### 2.1 Diagrama
-
-<img width="632" height="738" alt="image" src="https://github.com/user-attachments/assets/d6db324c-2f32-4d3f-9059-9d0def1a0c1a" />
-
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Cliente as Cliente (HTTP)
-    participant API as DRF PedidoCreateAPIView (market/api)
-    participant InSer as PedidoCreateInputSerializer (market/api)
-    participant OS as OrderService (market/domain)
-    participant PB as PedidoBuilder (market/domain)
+    participant View as MarketAPIView (interfaces/api)
+    participant UC as CreateOrderUseCase (application)
+    participant OS as OrderService (domain)
+    participant PB as PedidoBuilder (domain)
     participant DB as ORM (Django)
     participant NS as NotificacionService (notifications/domain)
-    participant NF as NotificacionFactory (notifications/infra)
+    participant NF as NotificacionFactory (notifications/infrastructure)
 
-    Cliente->>API: POST /.../pedidos {telefono, publicacion_id|publicacion_ids, total?}
-    API->>InSer: is_valid(raise_exception=True)
-    InSer-->>API: validated_data
+    Cliente->>View: POST /api/pedidos {telefono, direccion_entrega, publicacion_ids}
+    View->>UC: execute(user=..., **payload)
+    UC->>OS: create_order(user, telefono, direccion_entrega, publicacion_ids, ...)
 
-    API->>OS: create_order(user, telefono, publicacion_id?, publicacion_ids?, total?)
-    note over OS: El total se ignora y se calcula en backend
+    OS->>DB: verificar que no haya un pedido activo del usuario
+    alt Ya tiene un pedido activo
+        OS-->>UC: ValidationError
+        UC-->>View: ValidationError
+        View-->>Cliente: 400 {"detail": "Ya tienes un pedido activo..."}
+    end
 
-    OS->>PB: for_user(user)
-    OS->>PB: with_telefono(telefono)
-    OS->>PB: with_publicacion_id(publicacion_id)
-    OS->>PB: with_publicacion_ids(publicacion_ids)
-    OS->>PB: build()
-
-    PB->>DB: Consultar publicaciones (validar existen)
-    PB->>PB: Contabilizar cantidades (ids repetidos)
-    PB->>PB: Calcular total (sumatoria)
-    PB->>DB: Crear Pedido
-    PB->>DB: Crear PedidoItem(s)
+    OS->>PB: for_user(user).with_telefono(...).with_delivery_address(...).with_publicacion_ids(...)
+    PB->>DB: select_for_update() de las Publicaciones involucradas
+    PB->>PB: validar estado ACTIVA, stock suficiente, máximo por venta
+    PB->>PB: calcular total (suma de items + fee de domicilio)
+    PB->>DB: crear Pedido + PedidoItem(s), descontar stock
     DB-->>PB: Pedido creado
-
     PB-->>OS: Pedido
 
     OS->>NS: enviar(usuario=vendedor, tipo="pedido", mensaje=...)
     NS->>NF: crear(usuario, tipo, mensaje)
     NF->>DB: INSERT Notificacion
     DB-->>NF: Notificacion
-    NF-->>NS: Notificacion
-    NS-->>OS: Notificacion
 
-    OS-->>API: Pedido
-    API-->>Cliente: 201 + PedidoOutputSerializer
+    OS-->>UC: Pedido
+    UC-->>View: Pedido
+    View-->>Cliente: 201 + PedidoOutputSerializer
 
-    alt Publicación no existe
+    alt Publicación no existe o no coincide el conteo
         PB-->>OS: NotFoundError
-        OS-->>API: NotFoundError
-        API-->>Cliente: 404 {"detail": "..."}
-    else Regla inválida (ej. teléfono vacío)
+        OS-->>UC: NotFoundError
+        UC-->>View: NotFoundError
+        View-->>Cliente: 404 {"detail": "Publicación no encontrada: ..."}
+    else Stock insuficiente / excede máximo por venta / publicación inactiva
         PB-->>OS: ValidationError
-        OS-->>API: ValidationError
-        API-->>Cliente: 400 {"detail": "..."}
+        OS-->>UC: ValidationError
+        UC-->>View: ValidationError
+        View-->>Cliente: 400 {"detail": "..."}
     end
 ```
 
@@ -147,48 +133,36 @@ sequenceDiagram
 
 ## 3) Preparación para un API Gateway (visión de escalabilidad)
 
-El sistema está preparado para operar detrás de un **API Gateway** porque ya cumple varios principios clave para escalado y desacoplamiento.
+Esto ya no es solo "visión": el gateway existe y está en producción (`nginx.conf`), ver el detalle completo en [Arquitectura](Arquitectura).
 
 ### 3.1 API stateless + autenticación
 
-- La comunicación es HTTP y la autenticación se basa en tokens (JWT). Esto favorece el **escalado horizontal** (múltiples instancias), ya que el backend no depende de sesiones en memoria.
-- Configuración actual en [config/settings.py](config/settings.py): DRF usa `TokenAuthentication` y `JWTAuthentication` (SimpleJWT).
+- La comunicación es HTTP y la autenticación se basa en tokens (`TokenAuthentication` de DRF y JWT vía `djangorestframework-simplejwt`), configurado en [config/settings.py](config/settings.py). Esto favorece el escalado horizontal porque el backend no depende de sesiones en memoria compartida entre instancias.
 
 ### 3.2 Separación por dominios (apps) y rutas
 
-- La separación por apps permite enrutar por responsabilidad (accounts/market/payments/notifications). Un Gateway puede:
-  - aplicar rate limits por endpoint,
-  - centralizar autenticación/autorización,
-  - agregar logging/tracing,
-  - habilitar caching donde aplique.
-- Enrutamiento central en [config/urls.py](config/urls.py): `accounts`, `market` y `payments` están incluidos tanto en rutas "alias" (sin prefijo) como bajo `/api/`; `notifications` solo está bajo `/api/`.
+- Cada app expone su propio `interfaces/api/urls.py`, incluido desde [config/urls.py](config/urls.py). Esto permite que Nginx (el gateway real) rutee por prefijo hacia Django o directamente hacia un microservicio Flask sin que un dominio dependa de otro para ser desplegado.
+- **Deuda encontrada:** `config/urls.py` incluye `accounts`, `market` y `payments` **dos veces** (una vez sin prefijo y otra bajo `/api/`), generando rutas duplicadas. Está en el roadmap.
 
-### 3.3 Capas listas para extracción (camino a microservicios)
+### 3.3 Capas listas para extracción (camino a microservicios) — ya ejecutado
 
-La estructura `api/domain/infra` permite extraer un dominio a un servicio independiente con cambios mínimos:
+La estructura `domain/application/infrastructure/interfaces` permitió extraer dominios a servicios independientes con cambios acotados. Esto ya se hizo, no es un plan futuro:
 
-- `api/` se reemplaza por otra interfaz (REST, gRPC, colas), sin tocar reglas de negocio.
-- `domain/` contiene la lógica estable del negocio.
-- `infra/` encapsula gateways/factories (por ejemplo, `payments/infra/gateways.py`) para reemplazar implementaciones sin afectar el dominio.
+| Dominio original (Django) | Microservicio extraído | Ruta que lo expone |
+|---|---|---|
+| `payments` | `payment_microservice` (Flask) | `/api/v2/payments` |
+| `geo` | `geo_microservice` (Flask) | `/api/v2/geocode`, `/api/v2/route` |
+| `notifications` | `notifications_microservice` (Flask) | `/api/v3/notifications` |
+| `accounts` (auth) | `auth_microservice` (Flask) | `/api/v3/auth` |
+| `market` | `market_microservice` (Flask) | `/api/v3/publications`, `/api/v3/orders` |
+| `ratings`/`trust`/`transactions` | `support_microservice` (Flask) | `/api/v3/ratings`, `/api/v3/trust`, `/api/v3/transactions` |
 
-Ejemplo de evolución:
-
-- `market` podría convertirse en “Order Service”.
-- `payments` en “Payment Service”.
-- `notifications` en “Notification Service”.
-
-El Gateway solamente reescribiría/rutearía:
-
-- `POST /api/pedidos` → `market`
-- `POST /api/pagos` → `payments`
-- `GET/POST /api/notificaciones` → `notifications`
+El detalle de por qué se aplicó Strangler Pattern y cómo conviven ambas implementaciones está en [Migración a Microservicios](Migracion-a-Microservicios-(Strangler-Pattern)).
 
 ### 3.4 Consistencia de errores
 
-- Se usan excepciones de dominio centralizadas en `common/` (ValidationError, NotFoundError, ConflictError, etc.) y las APIViews las traducen a respuestas HTTP de forma consistente (por ejemplo, `{"detail": "..."}`).
-- Esto facilita a un Gateway y a clientes frontends manejar errores de manera uniforme.
+- Excepciones de dominio centralizadas en [common/exceptions.py](common/exceptions.py) (`ValidationError`, `NotFoundError`, `PermissionDeniedError`, `ConflictError`) que las vistas traducen a respuestas HTTP consistentes (`{"detail": "..."}` con el código correcto: 400, 403, 404, 409).
 
-### 3.5 Versionamiento (siguiente paso)
+### 3.5 Versionamiento — ya implementado
 
-- Un API Gateway facilita versionar rutas (por ejemplo, `/api/v1/...`).
-- El sistema ya está modularizado y es compatible con una migración mecánica a rutas versionadas cuando sea necesario.
+- El gateway ya versiona por ruta: `/api/v1/*` (legacy, servido por Django), `/api/v2/*` y `/api/v3/*` (microservicios nuevos). Ver la tabla completa de ruteo en [Arquitectura](Arquitectura).
