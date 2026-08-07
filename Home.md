@@ -56,5 +56,9 @@ La documentación detallada de cada entregable se encuentra en la Wiki del proye
 
 | Entregable | Enlace |
 |------------|--------|
-| Entregable 1 | [Ver documentación](https://github.com/Lauraindabur/CUCU/wiki/Entregable1) |
-| Entregable 2 | [Ver documentación](https://github.com/Lauraindabur/CUCU/wiki/Entregable2) |
+| Entregable 1 | [Ver documentación](https://github.com/TomasPosada0626/cucu/wiki/Entregable1) |
+| Entregable 2 | [Ver documentación](https://github.com/TomasPosada0626/cucu/wiki/Entregable2) |
+
+## Mejoras y Roadmap
+
+El trabajo de endurecimiento y mejora continua sobre este fork está documentado en [Mejoras y Roadmap](https://github.com/TomasPosada0626/cucu/wiki/Mejoras-y-Roadmap).
