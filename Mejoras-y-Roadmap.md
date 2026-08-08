@@ -74,11 +74,25 @@ docs/      # guías de despliegue
 
 Es un cambio de alto impacto en rutas de build; se recomienda hacerlo cuando el resto del roadmap esté más estable.
 
-## Fase 5 — Feature: repartidor real
+## Fase 5 — Feature: repartidor real ✅
 
-Todo el seguimiento en `templates/seguimiento.html` es una simulación 100% en el navegador: nombre de repartidor aleatorio, tiempos de asignación/recogida/entrega con temporizadores locales, y el pedido se marca "entregado" cuando el timer termina. Para que sea real hace falta:
+Implementado. Nueva app `delivery` (mismo patrón de arquitectura limpia que el resto: `domain/application/infrastructure/interfaces`):
 
-- Modelo `Repartidor` en el backend (estado, ubicación, pedidos asignados).
-- Endpoint para que el repartidor reporte su ubicación real.
-- Push real hacia el frontend (WebSockets/Django Channels o polling a un endpoint real) en vez de temporizadores en JS.
-- Lógica de asignación de pedidos a repartidores disponibles.
+- **`RepartidorPerfil`**: cualquier usuario existente activa "Modo repartidor" desde su perfil (sin registro aparte, consistente con que en CUCU nadie tiene roles fijos). Guarda si está activo y su ubicación en vivo.
+- **`Asignacion`**: una asignación activa por pedido, con la máquina de 5 estados exacta que se definió:
+
+  | Estado | Disparador |
+  |---|---|
+  | `ASIGNADO` | Automático — al aceptar el pedido |
+  | `LLEGO_RECOGIDA` | Automático — geocerca (120m) contra la ubicación del vendedor |
+  | `EN_CAMINO_ENTREGA` | Manual — el repartidor toca "Salí con el pedido" |
+  | `LLEGO_ENTREGA` | Automático — geocerca (120m) contra la dirección de entrega |
+  | `FINALIZADO` | Manual — el repartidor toca "Finalizar pedido" |
+
+- `delivery/domain/rules.py` es Python puro (haversine + geocerca + validación de transición), sin ORM, testeable sin base de datos.
+- Dos vistas exclusivas del repartidor: `/ui/repartidor/` (pedidos `ACEPTADO` cercanos, aceptar/rechazar) y `/ui/repartidor/entrega/` (mapa + reporte continuo de ubicación vía `watchPosition` + botones manuales).
+- `seguimiento.html` (comprador): con `SIMULATE_COURIER_TRACKING=False`, hace polling real a `/api/pedidos/<id>/estado-entrega` cada 4s y refleja el estado y la posición real del repartidor.
+
+Verificado end-to-end con dos sesiones de navegador reales (repartidor + comprador) recorriendo los 5 estados en orden, incluyendo las transiciones automáticas por geolocalización simulada y las 2 acciones manuales. Suite completa: 23/23.
+
+**Pendiente / mejoras futuras:** "Rechazar" en la lista del repartidor no se persiste (solo lo quita de su vista local, otro repartidor sí lo ve); no hay límite de radio configurable por el repartidor (fijo en 8km); no hay notificación push nativa, solo el modelo de notificaciones interno ya existente.

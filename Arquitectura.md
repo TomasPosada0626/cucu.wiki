@@ -52,7 +52,9 @@ Nginx es el único punto de entrada (puerto 80). El prefijo de la ruta decide si
 
 `config/` contiene la configuración global (`settings.py`, `urls.py`, `asgi.py`, `wsgi.py`, `celery.py`). Cada dominio de negocio es una app de Django independiente:
 
-`accounts`, `common`, `geo`, `market`, `notifications`, `payments`, `transactions`.
+`accounts`, `common`, `delivery`, `geo`, `market`, `notifications`, `payments`, `transactions`.
+
+`delivery` es la app del sistema real de repartidores (perfil de repartidor + máquina de estados de la entrega) — ver [Mejoras y Roadmap](Mejoras-y-Roadmap) para el detalle de los 5 estados.
 
 (`ratings` y `trust` existieron como cascarones vacíos y se eliminaron del monolito — esa funcionalidad ya vive en `support_microservice`. Ver [Mejoras y Roadmap](Mejoras-y-Roadmap).)
 
