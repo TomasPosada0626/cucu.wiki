@@ -62,18 +62,19 @@ Nominatim ubicaba mal direcciones colombianas exactas ("Carrera X #Y-Z"), al pun
 - **Migración Strangler de geo/notifications sin terminar:** el monolito Django todavía sirve `/api/v1/*` con lógica casi duplicada a la de `geo_microservice`/`notifications_microservice` (que sí reciben tráfico real vía `/api/v2/*` y `/api/v3/*`, ver [Arquitectura](Arquitectura)). Falta confirmar qué consumidores quedan en v1, migrarlos, y recién ahí retirar `geo/domain/` y `notifications/domain/`.
 - `application/` en market/payments/notifications sigue siendo un passthrough delgado hacia domain — no es incorrecto, pero podría enriquecerse si empiezan a aparecer casos de uso que orquesten más de un servicio.
 
-## Fase 3 — Tests y calidad
+## Fase 3 — Tests y calidad ✅
 
 **Hecho:**
 - Monolito Django: suites nuevas para las apps sin cobertura (`delivery` 0→41 tests, `geo` 0→62, `notifications` 0→17, `transactions` 0→7) más ampliaciones sustanciales en `accounts`, `common`, `market` y `payments` (rutas de permiso denegado, throttling, direcciones guardadas, y el endurecimiento de seguridad de la Fase 0: guard de SSRF, escape de XSS, CSP/adapters). Total: 2782 statements, 283 tests, **99.6%** de cobertura, con `.coveragerc` configurado.
 - Los 6 microservicios Flask (`auth`, `geo`, `market`, `notifications`, `payment`, `support`) pasaron de **0% a 97–100%** de cobertura: `pytest` + `pytest-cov` en cada `requirements.txt`, suites cubriendo rutas, servicios/validadores, repositorios SQLite (incluida la compatibilidad de esquema migrado desde Django) y manejo de errores. El consumer de RabbitMQ de `notifications_microservice` se testea capturando el callback real `on_message` vía un `pika.BlockingConnection` mockeado, sin necesitar un broker vivo.
 - Cobertura medida por rama (`branch = True` / `--cov-branch`), no solo por sentencia, en monolito y microservicios — evita el falso 100% de un `if/else` que en los tests solo toma un lado.
 - Bug real encontrado escribiendo estas suites: `auth_microservice` fallaba con "no such column: nombre" en cualquier registro/login/refresh/me contra una base de datos recién creada, porque `_ensure_schema_compatibility` solo agregaba esa columna a tablas migradas desde Django, no a un `auth.db` nuevo. Corregido.
-- `pyproject.toml` con configuración de `ruff` (reglas de corrección real — `E`/`F`/`W`/`B` — no de estilo, dado que el repo mezcla convenciones de indentación entre apps) — repo pasa limpio hoy.
+- `pyproject.toml` con configuración de `ruff` (reglas de corrección real — `E`/`F`/`W`/`B` — no de estilo, dado que el repo mezcla convenciones de indentación entre apps). Aplicados los fixes que encontró: imports sin usar, un import fuera de lugar, un `assertRaises(Exception)` demasiado amplio en un test, y newlines finales faltantes en ~70 archivos. Repo pasa limpio; suite completa reverificada después (305 tests Django + 313 de los 6 microservicios, todo verde).
+- `.pre-commit-config.yaml` con el hook `ruff-check` (solo lint, sin `ruff-format` — no tiene sentido reformatear en cada commit cuando el propio `pyproject.toml` ya decidió no hacer un reformateo masivo).
+- CI en GitHub Actions (`.github/workflows/ci.yml`): 3 jobs en cada push/PR a `main` — lint con ruff, suite del monolito Django (`manage.py test`), y una matriz con la suite pytest de cada uno de los 6 microservicios.
 
 **Pendiente:**
-- Commitear `pyproject.toml` (por ahora vive sin trackear localmente) y decidir pre-commit hook.
-- CI en GitHub Actions que corra lint y tests en cada PR.
+- Ninguno por ahora.
 
 ## Fase 4 — Reorganización de carpetas (opcional)
 
