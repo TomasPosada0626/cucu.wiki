@@ -36,9 +36,9 @@ Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) cont
 **Hecho:**
 - `registro.html` le hacía aceptar al usuario "Términos y Condiciones" con un link a `href="#"`; el mismo patrón (Términos/Privacidad/Soporte/Contacto/Contrato apuntando a `#`) se repetía en `login.html`, `index.html`, `pedido.html` y `publicar.html`. Creadas 3 páginas reales (`/ui/terminos/`, `/ui/privacidad/`, `/ui/soporte/`) con contenido honesto sobre qué es CUCU (proyecto académico/portafolio, no una empresa registrada), qué datos se recolectan y para qué, que los pagos son simulados, y dónde reportar bugs de verdad — y los 12 links muertos ahora apuntan ahí.
 - `SECURITY.md` (ver Fase 0 arriba).
+- **LICENSE:** decisión de Tomas — este repositorio (el fork activo) queda licenciado bajo Apache License 2.0, copyright Tomas Posada Suárez como mantenedor actual. No reemplaza ni reinterpreta la autoría original del proyecto en equipo (Laura Indaburu, Athina Cappelletti, Tomas Posada, ya creditados en el README) — solo resuelve quién licencia el código de este repositorio hacia adelante. `Terminos`/`Soporte` ahora lo nombran explícitamente en vez de "desarrollador independiente" genérico.
 
 **Pendiente:**
-- **LICENSE:** el repo no declara ninguna, y el upstream del equipo (`Lauraindabur/CUCU`) tampoco tiene una registrada en GitHub — por defecto es "todos los derechos reservados" entre los 3 coautores. Antes de agregar algo como MIT unilateralmente conviene una línea de acuerdo con Laura y Athina.
 - Procedencia de las imágenes de muestra en `static/images/` (pizza.png, ramen.png, bowl.png, escenas del landing) sin confirmar — vale la pena verificar licencia de uso.
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, plantillas de Issue/PR (`.github/` ya existe, es el lugar natural), documentación de API (OpenAPI vía `drf-spectacular`), y un `CHANGELOG.md` separado del roadmap de esta página.
 
