@@ -25,9 +25,22 @@ Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) cont
 - Cerrado un bypass real de SSRF por DNS-rebinding en `ConsumeExternalJsonAPIView`: `_validate_url` resolvía el hostname una vez para rechazar IPs privadas/internas, pero `urlopen` volvía a resolverlo al conectar — un dominio controlado por el atacante podía pasar la validación con una IP pública y luego re-apuntar a una IP interna (p. ej. el endpoint de metadata de la nube) para la petición real. `common/infrastructure/safe_http.py` agrega un opener de `urllib` fijado a la IP ya validada, manteniendo el `Host` y el SNI/hostname de TLS correctos para que la verificación del certificado siga funcionando.
 - `RegisterUserUseCase` y `ResetPasswordUseCase` llamaban al `validate_password` de Django, que lanza `django.core.exceptions.ValidationError` — una clase distinta a la `common.exceptions.ValidationError` que las vistas realmente capturan. Una contraseña débil pero válida para el serializer (p. ej. solo números) tumbaba ambos endpoints con un 500 sin manejar en vez de un 400 limpio. Ambos casos de uso ahora traducen la excepción correctamente.
 - `Publicacion.imagen` aceptaba cualquier archivo sin chequear extensión, MIME type ni tamaño; como nginx sirve `/media/` directo sin hardening de `Content-Type`, un SVG con `<script>` subido como "foto" se ejecutaba en el navegador de quien lo abriera (XSS almacenado vía subida de archivo). `validate_publicacion_imagen` ahora exige jpeg/png/webp/gif, tope de 5MB, y usa Pillow para decodificar el archivo como imagen de verdad (el `content_type` del cliente se puede falsear, así que no basta con confiar en él) — aplicado en el serializer de creación y en el propio campo del modelo como defensa en profundidad para la subida vía admin de Django.
+- `pip-audit` sobre los 7 `requirements.txt` encontró Pillow 10.4.0 con ~17 CVEs conocidos (justo la librería detrás de la validación de imágenes de arriba) y pytest 8.4.2 con 1 CVE en los 6 microservicios. Pillow subido a 12.3.0 (API usada — `Image.open`/`.verify()` — sin cambios entre versiones; 87 tests de `market` reverificados), pytest a 9.x en los 6 servicios (313 tests reverificados). `pip-audit` ahora reporta cero vulnerabilidades conocidas.
+- Agregado `SECURITY.md` con proceso de reporte de vulnerabilidades, y habilitado *private vulnerability reporting* de GitHub en el repo (estaba apagado).
 
 **Pendiente:**
 - Ninguno por ahora — la auditoría de `AllowAny` (arriba) fue el único ítem pendiente de esta fase.
+
+## Legal y documentación
+
+**Hecho:**
+- `registro.html` le hacía aceptar al usuario "Términos y Condiciones" con un link a `href="#"`; el mismo patrón (Términos/Privacidad/Soporte/Contacto/Contrato apuntando a `#`) se repetía en `login.html`, `index.html`, `pedido.html` y `publicar.html`. Creadas 3 páginas reales (`/ui/terminos/`, `/ui/privacidad/`, `/ui/soporte/`) con contenido honesto sobre qué es CUCU (proyecto académico/portafolio, no una empresa registrada), qué datos se recolectan y para qué, que los pagos son simulados, y dónde reportar bugs de verdad — y los 12 links muertos ahora apuntan ahí.
+- `SECURITY.md` (ver Fase 0 arriba).
+
+**Pendiente:**
+- **LICENSE:** el repo no declara ninguna, y el upstream del equipo (`Lauraindabur/CUCU`) tampoco tiene una registrada en GitHub — por defecto es "todos los derechos reservados" entre los 3 coautores. Antes de agregar algo como MIT unilateralmente conviene una línea de acuerdo con Laura y Athina.
+- Procedencia de las imágenes de muestra en `static/images/` (pizza.png, ramen.png, bowl.png, escenas del landing) sin confirmar — vale la pena verificar licencia de uso.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, plantillas de Issue/PR (`.github/` ya existe, es el lugar natural), documentación de API (OpenAPI vía `drf-spectacular`), y un `CHANGELOG.md` separado del roadmap de esta página.
 
 ## Migración de mapas: Nominatim/Leaflet → Google Maps Platform ✅
 
