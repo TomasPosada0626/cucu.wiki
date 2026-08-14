@@ -19,8 +19,15 @@ Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) cont
 - Desplegado en una instancia propia de Tomas en AWS Academy, IP elástica fija **`100.50.163.254`**, con **HTTPS real** (Let's Encrypt vía `sslip.io`: `https://100-50-163-254.sslip.io`) — necesario porque la API de Geolocalización del navegador solo funciona en origenes seguros. `SECURE_PROXY_SSL_HEADER` y `CSRF_TRUSTED_ORIGINS` configurados en Django para funcionar correctamente detrás del proxy TLS de Nginx.
 - `GOOGLE_MAPS_API_KEY` real creada y en uso (ver siguiente sección).
 
+- Auditadas las 36 `APIView` del proyecto (common/accounts/geo/delivery/market/payments/notifications): todas ya declaraban `permission_classes` explícito, así que el `AllowAny` global nunca se usó en la práctica — pero igual se cambió el default de `DEFAULT_PERMISSION_CLASSES` a `IsAuthenticated` para que una vista futura que olvide declararlo falle cerrada en vez de quedar pública por accidente.
+- `/admin/login/` (vista de Django, no de DRF, así que no heredaba los throttle scopes de la API) ahora tiene rate-limit propio: `AdminLoginRateLimitMiddleware`, 10/min por IP, mismo presupuesto que el scope `auth` de la API.
+- `auth_microservice` (`/api/v3/auth/login`, `register`, `refresh`, `password-reset`, expuesto públicamente vía nginx) no tenía ningún rate-limit, a diferencia del monolito. Confirmado en vivo: 11 intentos de login seguidos contra un deploy limpio devolvían 401 sin ninguna desaceleración. Ahora tiene un rate-limiter propio en proceso (el servicio corre gunicorn con un solo worker + threads, así que un contador compartido en memoria es seguro), mismo presupuesto de 10/min por cliente.
+- Cerrado un bypass real de SSRF por DNS-rebinding en `ConsumeExternalJsonAPIView`: `_validate_url` resolvía el hostname una vez para rechazar IPs privadas/internas, pero `urlopen` volvía a resolverlo al conectar — un dominio controlado por el atacante podía pasar la validación con una IP pública y luego re-apuntar a una IP interna (p. ej. el endpoint de metadata de la nube) para la petición real. `common/infrastructure/safe_http.py` agrega un opener de `urllib` fijado a la IP ya validada, manteniendo el `Host` y el SNI/hostname de TLS correctos para que la verificación del certificado siga funcionando.
+- `RegisterUserUseCase` y `ResetPasswordUseCase` llamaban al `validate_password` de Django, que lanza `django.core.exceptions.ValidationError` — una clase distinta a la `common.exceptions.ValidationError` que las vistas realmente capturan. Una contraseña débil pero válida para el serializer (p. ej. solo números) tumbaba ambos endpoints con un 500 sin manejar en vez de un 400 limpio. Ambos casos de uso ahora traducen la excepción correctamente.
+- `Publicacion.imagen` aceptaba cualquier archivo sin chequear extensión, MIME type ni tamaño; como nginx sirve `/media/` directo sin hardening de `Content-Type`, un SVG con `<script>` subido como "foto" se ejecutaba en el navegador de quien lo abriera (XSS almacenado vía subida de archivo). `validate_publicacion_imagen` ahora exige jpeg/png/webp/gif, tope de 5MB, y usa Pillow para decodificar el archivo como imagen de verdad (el `content_type` del cliente se puede falsear, así que no basta con confiar en él) — aplicado en el serializer de creación y en el propio campo del modelo como defensa en profundidad para la subida vía admin de Django.
+
 **Pendiente:**
-- Auditar `DEFAULT_PERMISSION_CLASSES = AllowAny` (global en `settings.py`) vista por vista.
+- Ninguno por ahora — la auditoría de `AllowAny` (arriba) fue el único ítem pendiente de esta fase.
 
 ## Migración de mapas: Nominatim/Leaflet → Google Maps Platform ✅
 
@@ -43,6 +50,7 @@ Nominatim ubicaba mal direcciones colombianas exactas ("Carrera X #Y-Z"), al pun
 - Borradas las carpetas muertas `market/infra/`, `payments/infra/`, `transactions/infra/`.
 - Borrado `market/api/api_views.py` (código huérfano, no enrutado).
 - Quitados los includes duplicados en `config/urls.py`.
+- Borrados `notifications/api/`, `payments/api/`, `transactions/api/` (paquetes `__init__.py` vacíos, sobrantes de antes de que estas apps adoptaran el layout `interfaces/api/`; nada los importaba) y los `views.py` de scaffolding sin usar en `geo`, `notifications`, `transactions` (el de `notifications/views.py` incluso apuntaba en su docstring a un archivo que nunca existió). Borrado también `docker-compose.nginx.snippet.yml`, un fragmento desactualizado del servicio nginx que ya estaba definido completo en `docker-compose.yml` — le faltaba el puerto HTTPS, varios `depends_on` y los volúmenes de certbot/letsencrypt, así que como referencia para copiar era activamente engañoso.
 
 ## Fase 2 — Arquitectura limpia
 
@@ -56,9 +64,15 @@ Nominatim ubicaba mal direcciones colombianas exactas ("Carrera X #Y-Z"), al pun
 
 ## Fase 3 — Tests y calidad
 
-- Tests unitarios reales para las apps sin cobertura (`geo`, `notifications`), empezando por `domain/`/`application/` que no requieren base de datos.
-- Tests para los 6 microservicios (hoy ninguno tiene).
-- Linter/formatter (flake8, black o ruff) + pre-commit.
+**Hecho:**
+- Monolito Django: suites nuevas para las apps sin cobertura (`delivery` 0→41 tests, `geo` 0→62, `notifications` 0→17, `transactions` 0→7) más ampliaciones sustanciales en `accounts`, `common`, `market` y `payments` (rutas de permiso denegado, throttling, direcciones guardadas, y el endurecimiento de seguridad de la Fase 0: guard de SSRF, escape de XSS, CSP/adapters). Total: 2782 statements, 283 tests, **99.6%** de cobertura, con `.coveragerc` configurado.
+- Los 6 microservicios Flask (`auth`, `geo`, `market`, `notifications`, `payment`, `support`) pasaron de **0% a 97–100%** de cobertura: `pytest` + `pytest-cov` en cada `requirements.txt`, suites cubriendo rutas, servicios/validadores, repositorios SQLite (incluida la compatibilidad de esquema migrado desde Django) y manejo de errores. El consumer de RabbitMQ de `notifications_microservice` se testea capturando el callback real `on_message` vía un `pika.BlockingConnection` mockeado, sin necesitar un broker vivo.
+- Cobertura medida por rama (`branch = True` / `--cov-branch`), no solo por sentencia, en monolito y microservicios — evita el falso 100% de un `if/else` que en los tests solo toma un lado.
+- Bug real encontrado escribiendo estas suites: `auth_microservice` fallaba con "no such column: nombre" en cualquier registro/login/refresh/me contra una base de datos recién creada, porque `_ensure_schema_compatibility` solo agregaba esa columna a tablas migradas desde Django, no a un `auth.db` nuevo. Corregido.
+- `pyproject.toml` con configuración de `ruff` (reglas de corrección real — `E`/`F`/`W`/`B` — no de estilo, dado que el repo mezcla convenciones de indentación entre apps) — repo pasa limpio hoy.
+
+**Pendiente:**
+- Commitear `pyproject.toml` (por ahora vive sin trackear localmente) y decidir pre-commit hook.
 - CI en GitHub Actions que corra lint y tests en cada PR.
 
 ## Fase 4 — Reorganización de carpetas (opcional)
