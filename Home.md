@@ -6,7 +6,7 @@ Repositorio: [github.com/TomasPosada0626/cucu](https://github.com/TomasPosada062
 
 ## Índice de la Wiki
 
-**Proyecto académico** (documentación de entrega, sin cambios desde su presentación):
+**Proyecto académico** :
 
 | Página | Contenido |
 |---|---|
