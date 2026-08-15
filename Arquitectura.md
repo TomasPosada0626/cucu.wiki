@@ -44,9 +44,10 @@ Nginx es el único punto de entrada (puerto 80). El prefijo de la ruta decide si
 | `/api/v3/auth` | auth-service | |
 | `/api/v3/publications`, `/api/v3/orders` | market-service | |
 | `/api/v3/ratings`, `/api/v3/trust/`, `/api/v3/transactions` | support-service | |
-| `/health` | Nginx | healthcheck propio, no llega a ningún backend |
+| `/health` | Nginx | healthcheck sintético, no llega a ningún backend |
+| `/api/health/` | Django | healthcheck real: valida conectividad a la base de datos y a Redis, no solo que el proceso responda |
 
-**Nota de arquitectura:** el monolito Django todavía conserva sus propias apps `geo` y `notifications` con lógica muy similar a la de `geo_microservice`/`notifications_microservice`. Es el estado esperado de una migración Strangler a mitad de camino: la ruta `/api/v1/*` sigue sirviendo la implementación vieja dentro de Django mientras `/api/v2/*` y `/api/v3/*` sirven la nueva implementación en Flask. El siguiente paso de la migración es mover los últimos consumidores de `/api/v1/*` a las rutas nuevas y retirar la lógica duplicada del monolito — ver el issue correspondiente en el repo.
+**Nota de arquitectura:** el monolito Django todavía conserva sus propias apps `geo` y `notifications` con lógica muy similar a la de `geo_microservice`/`notifications_microservice`. Es el estado esperado de una migración Strangler a mitad de camino: la ruta `/api/v1/*` sigue sirviendo la implementación vieja dentro de Django mientras `/api/v2/*` y `/api/v3/*` sirven la nueva implementación en Flask. El siguiente paso de la migración es mover los últimos consumidores de `/api/v1/*` a las rutas nuevas y retirar la lógica duplicada del monolito — ver [Mejoras y Roadmap](Mejoras-y-Roadmap).
 
 ## El monolito Django
 
@@ -78,7 +79,10 @@ app/
 | `payments` | ✅ | ⚠️ passthrough | ✅ |
 | `notifications` | ✅ | ⚠️ passthrough | ✅ |
 | `geo` | ⚠️ | ✅ | ✅ |
+| `delivery` | ✅ | ✅ | ✅ |
 | `transactions` | — | — | ❌ (usada internamente por `payments`, sin API propia en Django) |
+
+`transactions` no tiene `application/` ni `interfaces/` a propósito: es un ledger interno invocado directo desde otras apps, no expone su propia API HTTP. `common/` (no listada arriba) agrupa infraestructura cross-cutting — logging estructurado, cliente HTTP con pinning de IP, middleware — que no pertenece a ningún módulo de negocio.
 
 ## Patrones de diseño
 
@@ -101,13 +105,14 @@ Todos son Flask + Gunicorn, imagen `python:3.12-slim`, corren con usuario no-roo
 
 - **RabbitMQ**: bus de eventos entre `payment_microservice` y `notifications_microservice` (cola `payments.events`). Panel de administración accesible solo desde `127.0.0.1:15672` del host.
 - **Redis + Celery**: cola de tareas asíncronas del monolito Django (ej. generación de reportes, envío de correo).
-- **Docker Compose**: orquesta los 9 servicios (nginx, django, 6 microservicios, celery-worker, notifications-worker) más rabbitmq y redis. Cada servicio tiene healthcheck y `restart: unless-stopped`.
+- **Docker Compose**: orquesta 12 servicios — nginx, django, 6 microservicios, celery-worker, notifications-worker, rabbitmq y redis. Cada servicio tiene healthcheck y `restart: unless-stopped`.
 
 ## Deuda técnica conocida
 
-Ver [Mejoras y Roadmap](Mejoras-y-Roadmap) para el detalle completo y su seguimiento en Issues. Resumen:
+Ver [Mejoras y Roadmap](Mejoras-y-Roadmap) para el detalle completo y su tracking activo. Resumen (actualizado, la mayoría de la deuda técnica original ya se resolvió — ver Fases 0-3 y 6 del roadmap):
 
 - Lógica duplicada entre las apps Django `geo`/`notifications` y sus microservicios equivalentes, pendiente de retirar una vez se complete la migración de `/api/v1/*`.
-- Sin tests reales en `geo`, `notifications` ni en ningún microservicio.
-- Sin CI configurado.
-- Reorganización opcional de carpetas (`backend/`, `services/`, `infra/`) — ver roadmap.
+- Reorganización opcional de carpetas (`backend/`, `services/`, `infra/`) — ver roadmap, Fase 4.
+- Los microservicios Flask todavía no tienen su propio spec OpenAPI (el monolito sí, ver `/api/docs/`).
+
+Ya no aplica, resuelto: tests reales en las 6 apps del monolito y en los 6 microservicios (99%+ de cobertura), CI en GitHub Actions (lint + tests + auditoría de dependencias), healthcheck real de Django y logging estructurado.

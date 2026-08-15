@@ -1,6 +1,6 @@
 # Mejoras y Roadmap
 
-Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) continúa el desarrollo de CUCU a partir del trabajo en equipo original. Esta página documenta el trabajo de endurecimiento y mejora en curso. El detalle y seguimiento de cada ítem vive en los [Issues](https://github.com/TomasPosada0626/cucu/issues) del repo.
+Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) continúa el desarrollo de CUCU a partir del trabajo en equipo original. Esta página es el tracking activo del trabajo de endurecimiento y mejora en curso — los [Issues](https://github.com/TomasPosada0626/cucu/issues) del repo son los 12 entregables cerrados del curso original (H1–H12), no reflejan este roadmap.
 
 ## Fase 0 — Seguridad
 
@@ -37,10 +37,13 @@ Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) cont
 - `registro.html` le hacía aceptar al usuario "Términos y Condiciones" con un link a `href="#"`; el mismo patrón (Términos/Privacidad/Soporte/Contacto/Contrato apuntando a `#`) se repetía en `login.html`, `index.html`, `pedido.html` y `publicar.html`. Creadas 3 páginas reales (`/ui/terminos/`, `/ui/privacidad/`, `/ui/soporte/`) con contenido honesto sobre qué es CUCU (proyecto académico/portafolio, no una empresa registrada), qué datos se recolectan y para qué, que los pagos son simulados, y dónde reportar bugs de verdad — y los 12 links muertos ahora apuntan ahí.
 - `SECURITY.md` (ver Fase 0 arriba).
 - **LICENSE:** decisión de Tomas — este repositorio (el fork activo) queda licenciado bajo Apache License 2.0, copyright Tomas Posada Suárez como mantenedor actual. No reemplaza ni reinterpreta la autoría original del proyecto en equipo (Laura Indaburu, Athina Cappelletti, Tomas Posada, ya creditados en el README) — solo resuelve quién licencia el código de este repositorio hacia adelante. `Terminos`/`Soporte` ahora lo nombran explícitamente en vez de "desarrollador independiente" genérico.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` y plantillas de Issue/PR agregados en `.github/`.
+- `CHANGELOG.md` separado de esta página: mira hacia atrás (qué ya se envió, por fecha), esta página mira hacia adelante (qué falta).
+- Documentación de API real vía `drf-spectacular`: Swagger UI (`/api/docs/`), Redoc (`/api/redoc/`) y schema crudo (`/api/schema/`) del monolito, generados desde el código (no a mano) y validados en CI en cada push.
 
 **Pendiente:**
 - Procedencia de las imágenes de muestra en `static/images/` (pizza.png, ramen.png, bowl.png, escenas del landing) sin confirmar — vale la pena verificar licencia de uso.
-- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, plantillas de Issue/PR (`.github/` ya existe, es el lugar natural), documentación de API (OpenAPI vía `drf-spectacular`), y un `CHANGELOG.md` separado del roadmap de esta página.
+- Los microservicios Flask (`/api/v2/`, `/api/v3/`) todavía no tienen su propio spec OpenAPI.
 
 ## Migración de mapas: Nominatim/Leaflet → Google Maps Platform ✅
 
@@ -87,7 +90,7 @@ Nominatim ubicaba mal direcciones colombianas exactas ("Carrera X #Y-Z"), al pun
 - CI en GitHub Actions (`.github/workflows/ci.yml`): 3 jobs en cada push/PR a `main` — lint con ruff, suite del monolito Django (`manage.py test`), y una matriz con la suite pytest de cada uno de los 6 microservicios.
 
 **Pendiente:**
-- Ninguno por ahora.
+- Ninguno por ahora. Se evaluó agregar `mypy` sobre `domain/`/`application/` como red de seguridad extra de tipos; se dejó fuera por ahora — no hay bugs reales que lo hayan justificado todavía, y el resto del repo no usa type hints de forma consistente, así que el ratio esfuerzo/beneficio no da hoy. Reconsiderar si empieza a haber bugs de tipos en esas capas.
 
 ## Fase 4 — Reorganización de carpetas (opcional)
 
@@ -124,3 +127,13 @@ Implementado. Nueva app `delivery` (mismo patrón de arquitectura limpia que el 
 Verificado end-to-end con dos sesiones de navegador reales (repartidor + comprador) recorriendo los 5 estados en orden, incluyendo las transiciones automáticas por geolocalización simulada y las 2 acciones manuales. Suite completa: 23/23.
 
 **Pendiente / mejoras futuras:** "Rechazar" en la lista del repartidor no se persiste (solo lo quita de su vista local, otro repartidor sí lo ve); no hay límite de radio configurable por el repartidor (fijo en 8km); no hay notificación push nativa, solo el modelo de notificaciones interno ya existente.
+
+## Fase 6 — Observabilidad: healthcheck real y logging estructurado ✅
+
+El healthcheck de `docker-compose.yml` para el servicio `django` era un socket TCP-connect: solo confirmaba que el puerto respondía, no que Django pudiera realmente atender una petición (un proceso vivo con la base de datos caída seguía reportándose `healthy`). Los adaptadores de servicios externos (`common/infrastructure/adapters.py`) también se tragaban sus excepciones en silencio (`# TODO: Logging could be added here`), y el logging del proyecto era el texto libre por defecto de Django — sin forma de correlacionar las líneas de log de una misma petición.
+
+- **`/api/health/`** (`common/interfaces/api/views.py`): valida conectividad real a la base de datos (`SELECT 1`) y a Redis (roundtrip de cache), devuelve 503 si alguna falla. Sin autenticación (`AllowAny`), excluido del schema de OpenAPI (es infraestructura, no contrato público). El healthcheck de `docker-compose.yml` ahora pega contra este endpoint en vez de hacer un connect crudo.
+- **Logging estructurado** (`common/infrastructure/logging.py`, `common.middleware.RequestIDMiddleware`): un `JsonFormatter` sin dependencias nuevas (una línea JSON por log record) más un `request_id` corto generado por petición (o propagado desde `X-Request-ID` si el cliente lo manda) e inyectado en cada log line vía `logging.Filter` + `contextvars`. Configurado en `LOGGING` en `settings.py`.
+- Los dos `except Exception` silenciosos de `common/infrastructure/adapters.py` ahora quedan logueados (`logger.warning(..., exc_info=True)`) en vez de desaparecer.
+
+**Pendiente:** nada crítico — esto es deliberadamente liviano (sin ELK/Loki/APM) porque hoy es un solo proceso en una sola instancia EC2; si el proyecto alguna vez corre en más de una instancia, ahí sí valdría centralizar los logs en vez de solo tenerlos estructurados en stdout.
