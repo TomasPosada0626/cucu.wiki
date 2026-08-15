@@ -19,7 +19,7 @@ Repositorio: [github.com/TomasPosada0626/cucu](https://github.com/TomasPosada062
 |---|---|
 | [Migración a Microservicios (Strangler Pattern)](Migracion-a-Microservicios-(Strangler-Pattern)) | Por qué y cómo se extrajeron los 6 microservicios Flask del monolito |
 
-**Arquitectura actual y mejoras** (mantenimiento activo del fork, posterior a la entrega académica):
+**Arquitectura actual y mejoras** :
 
 | Página | Contenido |
 |---|---|
