@@ -99,8 +99,4 @@ class UserRepository(Protocol):
 
 Implementación real en [accounts/infrastructure/repositories_impl.py](accounts/infrastructure/repositories_impl.py), inyectada en los casos de uso de `accounts/application/use_cases/` (`register_user.py`, `login_user.py`, etc.).
 
-**Este es el único módulo del proyecto donde el dominio está completamente libre del ORM.** `market`, `payments` y `notifications` todavía importan modelos de Django directamente desde `domain/services.py` — es deuda técnica documentada en [Mejoras y Roadmap](Mejoras-y-Roadmap), y `accounts` es la referencia a seguir para corregirlo.
-
-## Nota sobre código huérfano relacionado
-
-Al documentar esta página se encontró `market/api/api_views.py` (181 líneas) — una implementación anterior de las vistas de `market`, hoy reemplazada por `market/interfaces/api/views.py` pero nunca borrada. `config/urls.py` solo enruta `market.interfaces.api.urls`, así que ese archivo no se ejecuta nunca. Ver [Mejoras y Roadmap](Mejoras-y-Roadmap).
+`accounts` fue el primer módulo en aplicar este patrón, y hoy `market`, `payments` y `notifications` lo siguen también (cada una con su propio `domain/repositories.py` + `infrastructure/repositories_impl.py`) — ver la tabla de cumplimiento de Clean Architecture en [Arquitectura](Arquitectura). `geo` es la única app donde el dominio todavía no está completamente libre del ORM; es deuda técnica documentada en [Mejoras y Roadmap](Mejoras-y-Roadmap).

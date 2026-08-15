@@ -1,3 +1,5 @@
+# Arquitectura
+
 Referencia técnica de cómo está construido CUCU hoy. Para el porqué de la migración a microservicios ver [Migración a Microservicios (Strangler Pattern)](Migracion-a-Microservicios-(Strangler-Pattern)); para el trabajo de limpieza en curso ver [Mejoras y Roadmap](Mejoras-y-Roadmap).
 
 ## Visión general
@@ -82,7 +84,13 @@ app/
 | `delivery` | ✅ | ✅ | ✅ |
 | `transactions` | — | — | ❌ (usada internamente por `payments`, sin API propia en Django) |
 
-`transactions` no tiene `application/` ni `interfaces/` a propósito: es un ledger interno invocado directo desde otras apps, no expone su propia API HTTP. `common/` (no listada arriba) agrupa infraestructura cross-cutting — logging estructurado, cliente HTTP con pinning de IP, middleware — que no pertenece a ningún módulo de negocio.
+`domain/` y `application/` de cada app pasan `mypy` en CI — es justamente porque son Python puro, sin Django/DRF, que se puede type-checkear sin necesitar `django-stubs`. `transactions` no tiene `application/` ni `interfaces/` a propósito: es un ledger interno invocado directo desde otras apps, no expone su propia API HTTP. `common/` (no listada arriba) agrupa infraestructura cross-cutting — logging estructurado, cliente HTTP con pinning de IP, middleware — que no pertenece a ningún módulo de negocio.
+
+## Documentación de API y observabilidad
+
+- **OpenAPI real** vía `drf-spectacular`: Swagger UI (`/api/docs/`), Redoc (`/api/redoc/`) y schema crudo (`/api/schema/`), generados desde las 36 vistas DRF del monolito, no escritos a mano. Los microservicios Flask todavía no tienen spec propio.
+- **Logging estructurado**: una línea JSON por log record (`common/infrastructure/logging.py`) con un `request_id` corto de correlación por petición, inyectado vía `RequestIDMiddleware` + `contextvars`. Reemplaza el log de texto libre por defecto de Django.
+- **Healthcheck real** (`/api/health/`, ver tabla de ruteo arriba): valida DB y Redis, no solo que el proceso responda.
 
 ## Patrones de diseño
 

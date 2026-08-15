@@ -2,6 +2,22 @@
 
 Este fork ([TomasPosada0626/cucu](https://github.com/TomasPosada0626/cucu)) continúa el desarrollo de CUCU a partir del trabajo en equipo original. Esta página es el tracking activo del trabajo de endurecimiento y mejora en curso — los [Issues](https://github.com/TomasPosada0626/cucu/issues) del repo son los 12 entregables cerrados del curso original (H1–H12), no reflejan este roadmap.
 
+## Estado general
+
+| Frente | Estado | Resumen |
+|---|---|---|
+| **Fase 0 — Seguridad** | ✅ Completa | Secrets rotados, SSRF cerrado, rate-limiting, XSS vía upload de imagen, CVEs parcheados |
+| **Legal y documentación** | ✅ Completa | Términos/Privacidad reales, LICENSE, CONTRIBUTING/CODE_OF_CONDUCT, OpenAPI del monolito |
+| **Migración de mapas** | ✅ Completa | Nominatim/Leaflet → Google Maps Platform |
+| **Fase 1 — Higiene de repositorio** | ✅ Completa | Scaffolding muerto y snippets desactualizados eliminados |
+| **Fase 2 — Arquitectura limpia** | 🔶 Parcial | ORM fuera de `domain/` en 4 apps; falta terminar el Strangler de `geo`/`notifications` |
+| **Fase 3 — Tests y calidad** | ✅ Completa | 99%+ cobertura, CI con lint + mypy + tests + auditoría de dependencias |
+| **Fase 4 — Reorganización de carpetas** | ⏳ Opcional, sin iniciar | Alto impacto en rutas de build, bajo valor mientras el resto no esté estable |
+| **Fase 5 — Repartidor real** | ✅ Completa | Feature end-to-end verificada; mejoras menores pendientes |
+| **Fase 6 — Observabilidad** | ✅ Completa | Healthcheck real (DB + Redis) y logging estructurado con correlación |
+
+El detalle de cada frente está más abajo, en el mismo orden de esta tabla.
+
 ## Fase 0 — Seguridad
 
 **Hecho:**
@@ -87,10 +103,11 @@ Nominatim ubicaba mal direcciones colombianas exactas ("Carrera X #Y-Z"), al pun
 - Bug real encontrado escribiendo estas suites: `auth_microservice` fallaba con "no such column: nombre" en cualquier registro/login/refresh/me contra una base de datos recién creada, porque `_ensure_schema_compatibility` solo agregaba esa columna a tablas migradas desde Django, no a un `auth.db` nuevo. Corregido.
 - `pyproject.toml` con configuración de `ruff` (reglas de corrección real — `E`/`F`/`W`/`B` — no de estilo, dado que el repo mezcla convenciones de indentación entre apps). Aplicados los fixes que encontró: imports sin usar, un import fuera de lugar, un `assertRaises(Exception)` demasiado amplio en un test, y newlines finales faltantes en ~70 archivos. Repo pasa limpio; suite completa reverificada después (305 tests Django + 313 de los 6 microservicios, todo verde).
 - `.pre-commit-config.yaml` con el hook `ruff-check` (solo lint, sin `ruff-format` — no tiene sentido reformatear en cada commit cuando el propio `pyproject.toml` ya decidió no hacer un reformateo masivo).
-- CI en GitHub Actions (`.github/workflows/ci.yml`): 3 jobs en cada push/PR a `main` — lint con ruff, suite del monolito Django (`manage.py test`), y una matriz con la suite pytest de cada uno de los 6 microservicios.
+- CI en GitHub Actions (`.github/workflows/ci.yml`): 4 jobs en cada push/PR a `main` — lint (ruff + mypy), suite del monolito Django (`manage.py test` + validación del schema OpenAPI), matriz con la suite pytest de cada uno de los 6 microservicios, y auditoría de dependencias (`pip-audit`) sobre los 7 `requirements.txt`.
+- `mypy` sobre `domain/`/`application/` de cada app (alcance angosto a propósito: son las únicas capas ya libres de Django/DRF, así que no necesitan `django-stubs` para type-checkear). Pase limpio desde el primer commit — 54 archivos, 0 errores. Wireado al mismo hook de pre-commit que ruff.
 
 **Pendiente:**
-- Ninguno por ahora. Se evaluó agregar `mypy` sobre `domain/`/`application/` como red de seguridad extra de tipos; se dejó fuera por ahora — no hay bugs reales que lo hayan justificado todavía, y el resto del repo no usa type hints de forma consistente, así que el ratio esfuerzo/beneficio no da hoy. Reconsiderar si empieza a haber bugs de tipos en esas capas.
+- Ninguno por ahora.
 
 ## Fase 4 — Reorganización de carpetas (opcional)
 
